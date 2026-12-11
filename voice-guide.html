@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Patient Portal Voice Guide</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f6f9; margin: 0; padding: 40px 20px; text-align: center; }
+    h1 { color: #1a365d; }
+    #status { font-size: 1.2rem; margin: 20px 0; color: #2d3748; }
+    #transcript { background: white; border: 2px solid #1a365d; border-radius: 12px; padding: 20px; min-height: 100px; margin: 20px auto; max-width: 600px; font-size: 1.3rem; text-align: left; }
+    button { font-size: 1.4rem; padding: 18px 36px; margin: 10px; border: none; border-radius: 12px; cursor: pointer; }
+    #talk { background: #2b6cb0; color: white; }
+    #stop { background: #718096; color: white; }
+    .hint { color: #4a5568; margin-top: 30px; font-size: 0.95rem; }
+  </style>
+</head>
+<body>
+  <h1>Patient Portal Voice Guide</h1>
+  <p>Tap the button and speak. I’ll go slowly and help you step by step.</p>
+  <div id="status">Ready</div>
+  <div id="transcript">I’m here to help. What would you like to do?</div>
+  <div>
+    <button id="talk">Tap to Talk</button>
+    <button id="stop">Stop</button>
+  </div>
+  <div class="hint">
+    You can say “make it simpler,” “explain it like I’m 10,” or “speak to me in [your language].”<br>
+    You can also say “I want a real person” at any time.
+  </div>
+
+  <script>
+    const API_URL = "https://portal-practice-audio-assist.vercel.app/api/chat";
+    const statusEl = document.getElementById("status");
+    const transcriptEl = document.getElementById("transcript");
+    const talkBtn = document.getElementById("talk");
+    const stopBtn = document.getElementById("stop");
+
+    let messages = [];
+    let recognition = null;
+    let isListening = false;
+
+    function speak(text) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 0.75;
+      utterance.pitch = 1;
+      utterance.onstart = () => { statusEl.textContent = "Speaking..."; };
+      utterance.onend = () => { statusEl.textContent = "Ready"; };
+      window.speechSynthesis.speak(utterance);
+      transcriptEl.textContent = text;
+    }
+
+    async function sendToAI(userText) {
+      statusEl.textContent = "Thinking...";
+      messages.push({ role: "user", content: userText });
+
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages })
+        });
+        const data = await res.json();
+        const reply = data.reply || "I’m here to help. What would you like to do?";
+        messages.push({ role: "assistant", content: reply });
+        speak(reply);
+      } catch (err) {
+        speak("Sorry, I had a small problem. Please try again.");
+      }
+    }
+
+    function startListening() {
+      if (!("webkitSpeechRecognition" in window || "SpeechRecognition" in window)) {
+        alert("Speech recognition works best in Chrome.");
+        return;
+      }
+
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      recognition = new SpeechRecognition();
+      recognition.lang = "en-US";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        isListening = true;
+        statusEl.textContent = "Listening... Speak now";
+      };
+
+      recognition.onresult = (event) => {
+        const text = event.results[0][0].transcript;
+        transcriptEl.textContent = "You said: " + text;
+        sendToAI(text);
+      };
+
+      recognition.onerror = (event) => {
+        statusEl.textContent = "Listening error. Try again.";
+        console.error(event.error);
+      };
+
+      recognition.onend = () => {
+        isListening = false;
+        if (statusEl.textContent === "Listening... Speak now") {
+          statusEl.textContent = "Ready";
+        }
+      };
+
+      recognition.start();
+    }
+
+    talkBtn.onclick = () => {
+      if (!isListening) startListening();
+    };
+
+    stopBtn.onclick = () => {
+      if (recognition) recognition.stop();
+      window.speechSynthesis.cancel();
+      statusEl.textContent = "Stopped";
+    };
+
+    // Initial greeting
+    speak("I’m here to help. What would you like to do?");
+  </script>
+</body>
+</html>
